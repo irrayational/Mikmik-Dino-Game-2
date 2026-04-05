@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Mikmik Dino Game!</title>
+
+  <!-- PIXEL FONT -->
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #f7f7f7;
+      font-family: 'Press Start 2P', cursive;
+    }
+
+    canvas {
+      display: block;
+      margin: auto;
+      background: white;
+    }
+
+    /* TITLE / MENU */
+    #menu {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      background: #f7f7f7;
+      z-index: 2;
+    }
+
+    #title {
+      font-size: 28px;
+      margin-bottom: 30px;
+      text-align: center;
+    }
+
+    #startBtn {
+      padding: 15px 30px;
+      font-size: 16px;
+      cursor: pointer;
+      border: none;
+      border-radius: 10px;
+      background: black;
+      color: white;
+    }
+
+    /* MASSIVE PREVIEW IMAGE */
+    #charPreview {
+      margin-top: 25px;
+      width: 70vw;      /* huge relative to screen */
+      max-width: 500px; /* cap it so it doesn’t break layout */
+    }
+
+    /* GAME OVER */
+    #gameOverScreen {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      background: rgba(0,0,0,0.8);
+      display: none;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      color: white;
+      font-size: 18px;
+      z-index: 3;
+    }
+
+    #restartBtn {
+      margin-top: 20px;
+      padding: 15px 30px;
+      font-size: 16px;
+      cursor: pointer;
+      border: none;
+      border-radius: 10px;
+      background: white;
+      color: black;
+    }
+
+  </style>
+</head>
+<body>
+
+<!-- START SCREEN -->
+<div id="menu">
+  <div id="title">Mikmik Dino Game!!</div>
+  <button id="startBtn">START</button>
+  <img id="charPreview" src="preview.png">
+</div>
+
+<!-- GAME OVER SCREEN -->
+<div id="gameOverScreen">
+  <div id="finalScore">Score: 0</div>
+  <div id="highScoreDisplay">High Score: 0</div>
+  <button id="restartBtn">RESTART</button>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const menu = document.getElementById("menu");
+const gameOverScreen = document.getElementById("gameOverScreen");
+const finalScoreText = document.getElementById("finalScore");
+const highScoreDisplay = document.getElementById("highScoreDisplay");
+
+let gameStarted = false;
+
+// ===== SOUND FX =====
+const jumpSound = new Audio("jump.wav");
+const gameOverSound = new Audio("gameover.wav");
+const bgMusic = new Audio("bg.mp3");
+bgMusic.loop = true;
+bgMusic.volume = 0.3;
+
+// ===== IMAGES =====
+const runFramesSrc = ["run1.png", "run2.png", "run3.png"];
+const runImages = [];
+runFramesSrc.forEach(src => { let img = new Image(); img.src = src; runImages.push(img); });
+const jumpImg = new Image(); jumpImg.src = "jump.png";
+
+const obstaclesImg = { short: new Image(), medium: new Image(), long: new Image() };
+obstaclesImg.short.src = "obs1.png";
+obstaclesImg.medium.src = "obs2.png";
+obstaclesImg.long.src = "obs3.png";
+
+// ===== PLAYER =====
+let scaleFactor = 1; 
+let player = { x: 50, y: 0, width: 40, height: 40, vy: 0, jumping: false };
+
+// ===== ANIMATION =====
+let frame = 0;
+let frameDelay = 0;
+
+// ===== OBSTACLES =====
+let obstacles = [];
+
+// ===== SCORE =====
+let score = 0;
+let displayScore = 0;
+let highScore = localStorage.getItem("highScore") || 0;
+
+// ===== RESPONSIVE CANVAS =====
+function resizeCanvas() {
+  canvas.width = window.innerWidth * 0.95;
+  canvas.height = window.innerHeight * 0.5;
+
+  scaleFactor = canvas.width / 800; // original design width
+
+  player.width = 40 * scaleFactor;
+  player.height = 40 * scaleFactor;
+  player.y = canvas.height - player.height - 10; // ground
+
+  obstacles.forEach(obs => {
+    obs.width *= scaleFactor;
+    obs.height *= scaleFactor;
+    obs.y = canvas.height - obs.height - 10;
+  });
+}
+window.addEventListener("resize", resizeCanvas);
+resizeCanvas();
+
+// ===== SPAWN OBSTACLE =====
+function spawnObstacle() {
+  if (obstacles.length > 0) {
+    let lastObs = obstacles[obstacles.length - 1];
+    if (canvas.width - lastObs.x < 200 * scaleFactor) return;
+  }
+
+  let rand = Math.random();
+  let type;
+  if (rand < 0.2) type = "short";
+  else if (rand < 0.75) type = "medium";
+  else type = "long";
+
+  let width = (type === "short" ? 30 : type === "medium" ? 50 : 80) * scaleFactor;
+  let height = 40 * scaleFactor;
+
+  obstacles.push({
+    x: canvas.width,
+    y: canvas.height - height - 10,
+    width,
+    height,
+    type
+  });
+}
+
+// ===== GAME LOOP =====
+function update() {
+  if (!gameStarted) return;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Player physics
+  if (player.jumping) {
+    player.vy += 1 * scaleFactor;
+    player.y += player.vy;
+    if (player.y >= canvas.height - player.height - 10) {
+      player.y = canvas.height - player.height - 10;
+      player.jumping = false;
+      player.vy = 0;
+    }
+  }
+
+  // Draw player
+  if (player.jumping) ctx.drawImage(jumpImg, player.x, player.y, player.width, player.height);
+  else {
+    ctx.drawImage(runImages[frame], player.x, player.y, player.width, player.height);
+    frameDelay++;
+    if (frameDelay > 5) { frame = (frame+1)%runImages.length; frameDelay=0; }
+  }
+
+  // Draw obstacles
+  obstacles.forEach((obs,index) => {
+    obs.x -= 6 * scaleFactor;
+    ctx.drawImage(obstaclesImg[obs.type], obs.x, obs.y, obs.width, obs.height);
+
+    // COLLISION
+    if (player.x < obs.x + obs.width && player.x + player.width > obs.x &&
+        player.y < obs.y + obs.height && player.y + player.height > obs.y) {
+      triggerGameOver();
+    }
+
+    // Remove offscreen
+    if (obs.x < -100) { obstacles.splice(index,1); score += 10; }
+  });
+
+  // Spawn new obstacles
+  if (Math.random() < 0.02) spawnObstacle();
+
+  // Smooth score increment
+  if (displayScore < score) { displayScore += 0.5; if(displayScore>score) displayScore=score; }
+
+  // Score display
+  ctx.fillStyle = "black";
+  ctx.font = `${16 * scaleFactor}px 'Press Start 2P'`;
+  ctx.fillText("Score: "+Math.floor(displayScore), canvas.width - 200, 30 * scaleFactor);
+
+  requestAnimationFrame(update);
+}
+
+// ===== CONTROLS =====
+function jump() {
+  if(!player.jumping && gameStarted){
+    player.jumping=true;
+    player.vy=-15 * scaleFactor;
+    jumpSound.currentTime=0; jumpSound.play();
+  }
+}
+document.addEventListener("keydown", e=>{if(e.code==="Space") jump();});
+document.addEventListener("touchstart", ()=>{jump();});
+
+// ===== START BUTTON =====
+document.getElementById("startBtn").onclick = ()=>{
+  menu.style.display="none";
+  gameStarted=true;
+  bgMusic.play();
+  update();
+};
+
+// ===== GAME OVER FUNCTION =====
+function triggerGameOver() {
+  gameStarted=false;
+  gameOverSound.play();
+  bgMusic.pause();
+
+  if(score>highScore){
+    highScore=Math.floor(score);
+    localStorage.setItem("highScore",highScore);
+  }
+
+  finalScoreText.innerText="Score: "+Math.floor(score);
+  highScoreDisplay.innerText="High Score: "+highScore;
+  gameOverScreen.style.display="flex";
+}
+
+// ===== RESTART BUTTON =====
+document.getElementById("restartBtn").onclick = ()=>{
+  obstacles=[]; score=0; displayScore=0;
+  player.y=canvas.height - player.height - 10;
+  player.vy=0; player.jumping=false;
+  frame=0; frameDelay=0;
+
+  gameOverScreen.style.display="none"; gameStarted=true;
+  bgMusic.currentTime=0; bgMusic.play();
+  update();
+};
+</script>
+
+</body>
+</html>
